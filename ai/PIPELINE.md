@@ -4,7 +4,7 @@
 
 `php vendor/bin/phpunit`
 
-Note: on Laravel 13 a normal `composer install` works with advisory blocking on.
+Note: Cloud runs PHP 8.6 (composer `config.platform.php` is 8.6; `require.php` stays ^8.4) and Node 26. On Laravel 13 a normal `composer install` works with advisory blocking on.
 
 ### Postgres test run
 
