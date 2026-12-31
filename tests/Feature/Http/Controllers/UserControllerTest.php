@@ -92,7 +92,7 @@ class UserControllerTest extends TestCase
 
         $response = $this->actingAs($admin)->post(route('user.update', $user->id), $data);
 
-        $this->assertDatabaseHas('users', $data);
+        $this->assertDatabaseHas('users', ['name' => 'River', 'email' => 'river@inthedark.serenty']);
     }
 
     public function test_user_update_redirects_to_user_manager()
