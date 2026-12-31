@@ -3,7 +3,7 @@
 namespace Tests\Feature\Commands;
 
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -11,11 +11,11 @@ use Tests\TestCase;
 
 class ImportFromMysqlCommandTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseMigrations; // ALTER TABLE on MySQL commits implicitly, so a wrapping transaction is not safe.
 
     private function isPgsql(): bool
     {
-        return DB::connection()->getDriverName() === 'pgsql';
+        return in_array(DB::connection()->getDriverName(), ['pgsql', 'mysql'], true);
     }
 
     private function seedSource(bool $empty = false): void
@@ -82,18 +82,18 @@ class ImportFromMysqlCommandTest extends TestCase
     public function test_refuses_to_run_on_non_pgsql_targets(): void
     {
         if ($this->isPgsql()) {
-            $this->markTestSkipped('Only applies to non-Postgres targets.');
+            $this->markTestSkipped('Only applies to sqlite targets.');
         }
 
         $this->artisan('app:import-from-mysql')
-            ->expectsOutput('The target connection must be pgsql; refusing to run.')
+            ->expectsOutput('The target connection must be pgsql or mysql; refusing to run.')
             ->assertFailed();
     }
 
     public function test_requires_force_in_production(): void
     {
         if (! $this->isPgsql()) {
-            $this->markTestSkipped('Requires Postgres.');
+            $this->markTestSkipped('Requires a pgsql or mysql target.');
         }
 
         $this->app['env'] = 'production';
@@ -101,12 +101,15 @@ class ImportFromMysqlCommandTest extends TestCase
         $this->artisan('app:import-from-mysql')
             ->expectsOutput('Running in production requires --force.')
             ->assertFailed();
+
+        // Restore so the teardown rollback does not prompt for confirmation.
+        $this->app['env'] = 'testing';
     }
 
     public function test_imports_filtered_rows_preserving_ids_and_lowercasing_emails(): void
     {
         if (! $this->isPgsql()) {
-            $this->markTestSkipped('Requires Postgres.');
+            $this->markTestSkipped('Requires a pgsql or mysql target.');
         }
 
         $this->seedSource();
@@ -128,10 +131,20 @@ class ImportFromMysqlCommandTest extends TestCase
         $this->assertTrue(auth()->validate(['email' => 'admin@example.com', 'password' => 'secret-pass']));
     }
 
+    public function test_refuses_when_source_and_target_are_the_same_database(): void
+    {
+        if (! $this->isPgsql()) {
+            $this->markTestSkipped('Requires a pgsql or mysql target.');
+        }
+
+        $this->artisan('app:import-from-mysql', ['--source' => DB::connection()->getName()])
+            ->assertFailed();
+    }
+
     public function test_refuses_a_non_mysql_source(): void
     {
         if (! $this->isPgsql()) {
-            $this->markTestSkipped('Requires Postgres.');
+            $this->markTestSkipped('Requires a pgsql or mysql target.');
         }
 
         $this->artisan('app:import-from-mysql', ['--source' => 'pgsql'])
@@ -142,7 +155,7 @@ class ImportFromMysqlCommandTest extends TestCase
     public function test_refuses_to_truncate_when_a_source_table_is_empty(): void
     {
         if (! $this->isPgsql()) {
-            $this->markTestSkipped('Requires Postgres.');
+            $this->markTestSkipped('Requires a pgsql or mysql target.');
         }
 
         $this->seedSource(true);

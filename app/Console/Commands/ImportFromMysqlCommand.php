@@ -13,7 +13,7 @@ class ImportFromMysqlCommand extends Command
         {--source=mysql_source : Name of the source database connection}
         {--force : Required when the environment is production}';
 
-    protected $description = 'Copy users (with a role), roles, life_log_categories and life_logs from the legacy MySQL database into Postgres. The source must be a restored copy reached with a SELECT-only user, never the live database.';
+    protected $description = 'Copy users (with a role), roles, life_log_categories and life_logs from the legacy MySQL database into the target database (Postgres or MySQL). The source must be a restored copy reached with a SELECT-only user, never the live database.';
 
     /**
      * Tables in foreign-key order, with an optional source row filter column.
@@ -27,8 +27,10 @@ class ImportFromMysqlCommand extends Command
 
     public function handle(): int
     {
-        if (DB::connection()->getDriverName() !== 'pgsql') {
-            $this->error('The target connection must be pgsql; refusing to run.');
+        $driver = DB::connection()->getDriverName();
+
+        if (! in_array($driver, ['pgsql', 'mysql'], true)) {
+            $this->error('The target connection must be pgsql or mysql; refusing to run.');
 
             return self::FAILURE;
         }
@@ -49,6 +51,12 @@ class ImportFromMysqlCommand extends Command
             return self::FAILURE;
         }
 
+        if ($this->sameDatabase($source, $target)) {
+            $this->error('The source and target are the same database; refusing to run.');
+
+            return self::FAILURE;
+        }
+
         foreach (self::TABLES as $table => $notNullColumn) {
             if ($this->sourceQuery($source, $table, $notNullColumn)->count() === 0) {
                 $this->error("Source table {$table} has no rows to import; refusing to truncate the target.");
@@ -57,22 +65,51 @@ class ImportFromMysqlCommand extends Command
             }
         }
 
-        $target->transaction(function () use ($source, $target) {
+        $target->transaction(function () use ($source, $target, $driver) {
             // Migrations seed default roles and categories; clear them so ids line up.
-            $target->statement('TRUNCATE TABLE life_logs, users, life_log_categories, roles RESTART IDENTITY CASCADE');
+            if ($driver === 'pgsql') {
+                $target->statement('TRUNCATE TABLE life_logs, users, life_log_categories, roles RESTART IDENTITY CASCADE');
+            } else {
+                // MySQL TRUNCATE commits implicitly, so use DELETE to stay inside the transaction.
+                foreach (array_reverse(array_keys(self::TABLES)) as $table) {
+                    $target->table($table)->delete();
+                }
+            }
 
             foreach (self::TABLES as $table => $notNullColumn) {
                 $this->copyTable($source, $target, $table, $notNullColumn);
             }
         });
 
-        if (Artisan::call('app:pg-reset-sequences') !== self::SUCCESS) {
-            $this->error('Resetting sequences failed.');
+        if ($driver === 'pgsql') {
+            if (Artisan::call('app:pg-reset-sequences') !== self::SUCCESS) {
+                $this->error('Resetting sequences failed.');
 
-            return self::FAILURE;
+                return self::FAILURE;
+            }
+        } else {
+            // DELETE does not rewind AUTO_INCREMENT, so pin it to max(id) + 1 (DDL, after the transaction).
+            foreach (array_keys(self::TABLES) as $table) {
+                $next = ((int) $target->table($table)->max('id')) + 1;
+                $target->statement("ALTER TABLE `{$table}` AUTO_INCREMENT = {$next}");
+            }
         }
 
-        return $this->verify($source, $target);
+        return $this->verify($source, $target, $driver);
+    }
+
+    private function sameDatabase($source, $target): bool
+    {
+        if ($source->getName() === $target->getName()) {
+            return true;
+        }
+
+        $a = $source->getConfig();
+        $b = $target->getConfig();
+
+        return ($a['host'] ?? null) === ($b['host'] ?? null)
+            && (string) ($a['port'] ?? '') === (string) ($b['port'] ?? '')
+            && ($a['database'] ?? null) === ($b['database'] ?? null);
     }
 
     private function sourceQuery($source, string $table, ?string $notNullColumn)
@@ -107,7 +144,7 @@ class ImportFromMysqlCommand extends Command
             }, 'id');
     }
 
-    private function verify($source, $target): int
+    private function verify($source, $target, string $driver): int
     {
         $ok = true;
 
@@ -124,6 +161,21 @@ class ImportFromMysqlCommand extends Command
             $ok = $ok && $match;
 
             $this->line("{$table} | {$sourceCount} | {$targetCount} | ".(int) $sourceMax.' | '.(int) $targetMax.($match ? '' : ' | MISMATCH'));
+        }
+
+        if ($driver === 'mysql') {
+            $target->statement('SET SESSION information_schema_stats_expiry = 0');
+
+            foreach (array_keys(self::TABLES) as $table) {
+                $next = (int) $target->selectOne(
+                    'select AUTO_INCREMENT as next_id from information_schema.TABLES where TABLE_SCHEMA = database() and TABLE_NAME = ?',
+                    [$table]
+                )->next_id;
+                $max = (int) $target->table($table)->max('id');
+                $match = $next === $max + 1;
+                $ok = $ok && $match;
+                $this->line("{$table} next id | {$next} | max(id)+1 = ".($max + 1).($match ? '' : ' | MISMATCH'));
+            }
         }
 
         $sourceSum = $this->lifeLogChecksum($source);

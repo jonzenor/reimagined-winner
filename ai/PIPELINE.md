@@ -17,11 +17,23 @@ DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=55432 DB_DATABASE=app_test DB_USER
 docker rm -f pgtest
 ```
 
+### MySQL test run
+
+Cloud now uses MySQL 8.4 (Postgres compatibility is kept and still tested). Same idea, with a `mysql:8.4` container:
+
+```
+docker run -d --name mytest -e MYSQL_ROOT_PASSWORD=<throwaway> -e MYSQL_DATABASE=app_test -p 127.0.0.1:53307:3306 mysql:8.4
+DB_CONNECTION=mysql DB_HOST=127.0.0.1 DB_PORT=53307 DB_DATABASE=app_test DB_USERNAME=root DB_PASSWORD=<throwaway> php vendor/bin/phpunit
+docker rm -f mytest
+```
+
+The import command tests also need a scratch MySQL source database (separate from the target): set `SOURCE_DB_HOST`, `SOURCE_DB_PORT`, `SOURCE_DB_DATABASE`, `SOURCE_DB_USERNAME`, `SOURCE_DB_PASSWORD`; they skip otherwise. The tests drop and recreate the four source tables, so never point them at real data.
+
 ### Cloud environment variables (names only)
 
-`APP_NAME`, `APP_ENV`, `APP_KEY`, `APP_DEBUG`, `APP_URL`, `DB_CONNECTION` (pgsql), `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` (or `DATABASE_URL`), `SESSION_DRIVER` (database), `CACHE_STORE` (database), `QUEUE_CONNECTION`, `LOG_CHANNEL`, `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`.
+`APP_NAME`, `APP_ENV`, `APP_KEY`, `APP_DEBUG`, `APP_URL`, `DB_CONNECTION` (mysql), `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` (or `DATABASE_URL`), `SESSION_DRIVER` (database), `CACHE_STORE` (database), `QUEUE_CONNECTION`, `LOG_CHANNEL`, `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`.
 
-Sessions and cache default to the `database` driver (the filesystem is ephemeral and may be multi-replica); the `sessions`, `cache` and `jobs` tables are created by migrations. Run `php artisan app:pg-reset-sequences` after any data import with explicit ids.
+Sessions and cache default to the `database` driver (the filesystem is ephemeral and may be multi-replica); the `sessions`, `cache` and `jobs` tables are created by migrations. On Postgres, run `php artisan app:pg-reset-sequences` after any data import with explicit ids (`app:import-from-mysql` does this itself; on a MySQL target it pins AUTO_INCREMENT to max(id)+1).
 
 ## CI Check Name
 
