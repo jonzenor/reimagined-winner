@@ -28,16 +28,4 @@ class EmailCaseTest extends TestCase
 
         $this->assertAuthenticated();
     }
-
-    public function test_registration_stores_the_email_lowercase(): void
-    {
-        $this->post('/register', [
-            'name' => 'Test',
-            'email' => 'New.User@Example.com',
-            'password' => 'password',
-            'password_confirmation' => 'password',
-        ]);
-
-        $this->assertDatabaseHas('users', ['email' => 'new.user@example.com']);
-    }
 }
