@@ -1,0 +1,119 @@
+<?php
+
+namespace Tests\Feature\Commands;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+class ImportFromMysqlCommandTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function isPgsql(): bool
+    {
+        return DB::connection()->getDriverName() === 'pgsql';
+    }
+
+    private function seedSource(): void
+    {
+        config(['database.connections.fixture_source' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']]);
+        $c = DB::connection('fixture_source');
+        $s = Schema::connection('fixture_source');
+
+        $s->create('roles', function ($t) {
+            $t->id();
+            $t->text('name');
+            $t->text('color');
+            $t->timestamps();
+        });
+        $s->create('life_log_categories', function ($t) {
+            $t->id();
+            $t->text('name');
+            $t->text('icon');
+            $t->text('color');
+            $t->timestamps();
+        });
+        $s->create('users', function ($t) {
+            $t->id();
+            $t->string('name');
+            $t->string('email');
+            $t->timestamp('email_verified_at')->nullable();
+            $t->string('password');
+            $t->rememberToken();
+            $t->timestamps();
+            $t->integer('role_id')->nullable();
+        });
+        $s->create('life_logs', function ($t) {
+            $t->id();
+            $t->date('date');
+            $t->text('message');
+            $t->bigInteger('category_id');
+            $t->timestamps();
+        });
+
+        $ts = '2023-01-02 03:04:05';
+        $c->table('roles')->insert([['id' => 7, 'name' => 'Admin', 'color' => 'red', 'created_at' => $ts, 'updated_at' => $ts]]);
+        $c->table('life_log_categories')->insert([['id' => 3, 'name' => 'Cat', 'icon' => 'i', 'color' => 'blue', 'created_at' => $ts, 'updated_at' => $ts]]);
+        $c->table('users')->insert([
+            ['id' => 40, 'name' => 'Admin', 'email' => 'Admin@Example.COM', 'password' => Hash::make('secret-pass'), 'created_at' => $ts, 'updated_at' => $ts, 'role_id' => 7],
+            ['id' => 41, 'name' => 'Bot', 'email' => 'bot@example.com', 'password' => 'x', 'created_at' => $ts, 'updated_at' => $ts, 'role_id' => null],
+        ]);
+        $c->table('life_logs')->insert([
+            ['id' => 11, 'date' => '2023-05-01', 'message' => 'a', 'category_id' => 3, 'created_at' => $ts, 'updated_at' => $ts],
+            ['id' => 12, 'date' => '2023-05-02', 'message' => 'b', 'category_id' => 3, 'created_at' => $ts, 'updated_at' => $ts],
+        ]);
+    }
+
+    public function test_refuses_to_run_on_non_pgsql_targets(): void
+    {
+        if ($this->isPgsql()) {
+            $this->markTestSkipped('Only applies to non-Postgres targets.');
+        }
+
+        $this->artisan('app:import-from-mysql')
+            ->expectsOutput('The target connection must be pgsql; refusing to run.')
+            ->assertFailed();
+    }
+
+    public function test_requires_force_in_production(): void
+    {
+        if (! $this->isPgsql()) {
+            $this->markTestSkipped('Requires Postgres.');
+        }
+
+        $this->app['env'] = 'production';
+
+        $this->artisan('app:import-from-mysql')
+            ->expectsOutput('Running in production requires --force.')
+            ->assertFailed();
+    }
+
+    public function test_imports_filtered_rows_preserving_ids_and_lowercasing_emails(): void
+    {
+        if (! $this->isPgsql()) {
+            $this->markTestSkipped('Requires Postgres.');
+        }
+
+        $this->seedSource();
+
+        $this->artisan('app:import-from-mysql', ['--source' => 'fixture_source'])->assertSuccessful();
+
+        $this->assertSame(1, DB::table('roles')->count());
+        $this->assertSame(7, (int) DB::table('roles')->value('id'));
+        $this->assertSame(1, DB::table('life_log_categories')->count());
+        $this->assertSame(1, DB::table('users')->count());
+        $this->assertSame('admin@example.com', DB::table('users')->value('email'));
+        $this->assertSame(2, DB::table('life_logs')->count());
+        $this->assertSame('2023-01-02 03:04:05', substr((string) DB::table('life_logs')->where('id', 11)->value('created_at'), 0, 19));
+
+        // Sequences were reset past the imported ids.
+        $this->assertSame(41, User::factory()->create()->id);
+
+        // The imported user can authenticate.
+        $this->assertTrue(auth()->validate(['email' => 'admin@example.com', 'password' => 'secret-pass']));
+    }
+}

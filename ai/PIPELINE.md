@@ -40,3 +40,7 @@ PRD work targets `cloud-move`, never `main`. `main` auto-deploys to the live sit
 ## Maintainer-Only Steps
 
 Laravel Cloud actions (provisioning, environment variables, deployments, data import) and DNS changes are performed by the maintainer, never by the pipeline. Issues covering them are HITL.
+
+### Data import
+
+`php artisan migrate:fresh --force` on the target, then `php artisan app:import-from-mysql --force` with the source connection configured through `SOURCE_DB_HOST`, `SOURCE_DB_PORT`, `SOURCE_DB_DATABASE`, `SOURCE_DB_USERNAME`, `SOURCE_DB_PASSWORD`. It imports roles, life_log_categories, users that have a role, and life_logs, resets sequences, and prints count, max(id) and life_logs checksum verification (exit code non-zero on mismatch), so it can be rerun at cutover.
