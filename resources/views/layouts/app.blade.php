@@ -42,7 +42,7 @@
               </div>
 
               {{-- Left hand logo items --}}
-              <a class="text-xl normal-case btn btn-ghost" href="{{ route('home') }}"><img src="{{ asset('storage/images/Logo-Dark-Red-zenor-225x90.png') }}" width="125px" alt="JonZenor.com" class="drop-shadow-xl"></a>
+              <a class="text-xl normal-case btn btn-ghost" href="{{ route('home') }}"><img src="{{ asset('images/Logo-Dark-Red-zenor-225x90.png') }}" width="125px" alt="JonZenor.com" class="drop-shadow-xl"></a>
             </div>
 
             {{-- Normal desktop nav menu --}}

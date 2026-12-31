@@ -18,6 +18,7 @@
         </include>
     </coverage>
     <php>
+        <env name="APP_KEY" value="base64:cGhwdW5pdC1vbmx5LXRlc3Qta2V5LTAxMjM0NTY3ODk="/>
         <env name="APP_ENV" value="testing"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="CACHE_DRIVER" value="array"/>
