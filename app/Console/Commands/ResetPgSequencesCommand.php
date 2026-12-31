@@ -20,8 +20,9 @@ class ResetPgSequencesCommand extends Command
             return self::SUCCESS;
         }
 
-        foreach (Schema::getTables() as $table) {
-            $name = $table['name'];
+        $names = collect(Schema::getTables())->pluck('name')->sort()->values();
+
+        foreach ($names as $name) {
 
             if (! Schema::hasColumn($name, 'id')) {
                 continue;

@@ -49,12 +49,12 @@ class ResetPgSequencesCommandTest extends TestCase
         }
 
         $this->artisan('app:pg-reset-sequences')
-            ->expectsOutput('Reset users')
-            ->expectsOutput('Reset roles')
-            ->expectsOutput('Reset life_logs')
-            ->expectsOutput('Reset life_log_categories')
-            ->expectsOutput('Reset personal_access_tokens')
             ->expectsOutput('Reset failed_jobs')
+            ->expectsOutput('Reset life_log_categories')
+            ->expectsOutput('Reset life_logs')
+            ->expectsOutput('Reset personal_access_tokens')
+            ->expectsOutput('Reset roles')
+            ->expectsOutput('Reset users')
             ->assertSuccessful();
     }
 }
