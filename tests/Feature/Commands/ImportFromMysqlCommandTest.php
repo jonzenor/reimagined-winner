@@ -18,11 +18,18 @@ class ImportFromMysqlCommandTest extends TestCase
         return DB::connection()->getDriverName() === 'pgsql';
     }
 
-    private function seedSource(): void
+    private function seedSource(bool $empty = false): void
     {
-        config(['database.connections.fixture_source' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']]);
-        $c = DB::connection('fixture_source');
-        $s = Schema::connection('fixture_source');
+        if (! env('SOURCE_DB_DATABASE')) {
+            $this->markTestSkipped('Requires a scratch MySQL source (SOURCE_DB_* variables).');
+        }
+
+        $c = DB::connection('mysql_source');
+        $s = Schema::connection('mysql_source');
+        $s->disableForeignKeyConstraints();
+        foreach (['life_logs', 'users', 'life_log_categories', 'roles'] as $table) {
+            $s->dropIfExists($table);
+        }
 
         $s->create('roles', function ($t) {
             $t->id();
@@ -54,6 +61,10 @@ class ImportFromMysqlCommandTest extends TestCase
             $t->bigInteger('category_id');
             $t->timestamps();
         });
+
+        if ($empty) {
+            return;
+        }
 
         $ts = '2023-01-02 03:04:05';
         $c->table('roles')->insert([['id' => 7, 'name' => 'Admin', 'color' => 'red', 'created_at' => $ts, 'updated_at' => $ts]]);
@@ -100,7 +111,7 @@ class ImportFromMysqlCommandTest extends TestCase
 
         $this->seedSource();
 
-        $this->artisan('app:import-from-mysql', ['--source' => 'fixture_source'])->assertSuccessful();
+        $this->artisan('app:import-from-mysql')->assertSuccessful();
 
         $this->assertSame(1, DB::table('roles')->count());
         $this->assertSame(7, (int) DB::table('roles')->value('id'));
@@ -115,5 +126,32 @@ class ImportFromMysqlCommandTest extends TestCase
 
         // The imported user can authenticate.
         $this->assertTrue(auth()->validate(['email' => 'admin@example.com', 'password' => 'secret-pass']));
+    }
+
+    public function test_refuses_a_non_mysql_source(): void
+    {
+        if (! $this->isPgsql()) {
+            $this->markTestSkipped('Requires Postgres.');
+        }
+
+        $this->artisan('app:import-from-mysql', ['--source' => 'pgsql'])
+            ->expectsOutput('The source connection must use the mysql driver; refusing to run.')
+            ->assertFailed();
+    }
+
+    public function test_refuses_to_truncate_when_a_source_table_is_empty(): void
+    {
+        if (! $this->isPgsql()) {
+            $this->markTestSkipped('Requires Postgres.');
+        }
+
+        $this->seedSource(true);
+        $rolesBefore = DB::table('roles')->count();
+
+        $this->artisan('app:import-from-mysql')
+            ->expectsOutput('Source table roles has no rows to import; refusing to truncate the target.')
+            ->assertFailed();
+
+        $this->assertSame($rolesBefore, DB::table('roles')->count());
     }
 }

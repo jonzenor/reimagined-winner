@@ -13,7 +13,7 @@ class ImportFromMysqlCommand extends Command
         {--source=mysql_source : Name of the source database connection}
         {--force : Required when the environment is production}';
 
-    protected $description = 'Copy users (with a role), roles, life_log_categories and life_logs from the legacy MySQL database into Postgres.';
+    protected $description = 'Copy users (with a role), roles, life_log_categories and life_logs from the legacy MySQL database into Postgres. The source must be a restored copy reached with a SELECT-only user, never the live database.';
 
     /**
      * Tables in foreign-key order, with an optional source row filter column.
@@ -43,6 +43,20 @@ class ImportFromMysqlCommand extends Command
         $source = DB::connection($sourceName);
         $target = DB::connection();
 
+        if ($source->getDriverName() !== 'mysql') {
+            $this->error('The source connection must use the mysql driver; refusing to run.');
+
+            return self::FAILURE;
+        }
+
+        foreach (self::TABLES as $table => $notNullColumn) {
+            if ($this->sourceQuery($source, $table, $notNullColumn)->count() === 0) {
+                $this->error("Source table {$table} has no rows to import; refusing to truncate the target.");
+
+                return self::FAILURE;
+            }
+        }
+
         $target->transaction(function () use ($source, $target) {
             // Migrations seed default roles and categories; clear them so ids line up.
             $target->statement('TRUNCATE TABLE life_logs, users, life_log_categories, roles RESTART IDENTITY CASCADE');
@@ -52,7 +66,11 @@ class ImportFromMysqlCommand extends Command
             }
         });
 
-        Artisan::call('app:pg-reset-sequences');
+        if (Artisan::call('app:pg-reset-sequences') !== self::SUCCESS) {
+            $this->error('Resetting sequences failed.');
+
+            return self::FAILURE;
+        }
 
         return $this->verify($source, $target);
     }
@@ -73,9 +91,8 @@ class ImportFromMysqlCommand extends Command
         $columns = array_intersect(Schema::connection($target->getName())->getColumnListing($table), Schema::connection($source->getName())->getColumnListing($table));
 
         $this->sourceQuery($source, $table, $notNullColumn)
-            ->orderBy('id')
             ->select($columns)
-            ->chunk(500, function ($rows) use ($target, $table) {
+            ->chunkById(500, function ($rows) use ($target, $table) {
                 $batch = $rows->map(function ($row) use ($table) {
                     $row = (array) $row;
 
@@ -132,8 +149,8 @@ class ImportFromMysqlCommand extends Command
 
     private function lifeLogChecksum($connection): string
     {
-        $lines = $connection->table('life_logs')->orderBy('id')->get(['id', 'date', 'category_id'])
-            ->map(fn ($row) => $row->id.'|'.substr((string) $row->date, 0, 10).'|'.$row->category_id);
+        $lines = $connection->table('life_logs')->orderBy('id')->get(['id', 'date', 'message', 'category_id'])
+            ->map(fn ($row) => $row->id.'|'.substr((string) $row->date, 0, 10).'|'.$row->message.'|'.$row->category_id);
 
         return md5($lines->implode("\n"));
     }
