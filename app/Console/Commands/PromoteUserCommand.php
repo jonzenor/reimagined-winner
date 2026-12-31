@@ -28,7 +28,7 @@ class PromoteUserCommand extends Command
     public function handle(): void
     {
         $role = Role::where('name', '=', 'Super Admin')->first();        
-        $user = User::where('email', '=', $this->argument('email'))->first();
+        $user = User::where('email', '=', mb_strtolower($this->argument('email')))->first();
 
         $user->role_id = $role->id;
         $user->save();

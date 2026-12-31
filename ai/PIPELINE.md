@@ -4,7 +4,24 @@
 
 `php vendor/bin/phpunit`
 
-Note: `composer install` currently needs Composer's security-advisory blocking disabled until the framework upgrade lands.
+Note: on Laravel 13 a normal `composer install` works with advisory blocking on.
+
+### Postgres test run
+
+The default run uses sqlite in-memory (`phpunit.xml`). To run the same suite against Postgres, start a throwaway local container and override the DB environment (real environment variables win over `phpunit.xml`):
+
+```
+docker run -d --name pgtest -e POSTGRES_PASSWORD=<throwaway> -e POSTGRES_DB=app_test -p 127.0.0.1:55432:5432 postgres:19
+DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=55432 DB_DATABASE=app_test DB_USERNAME=postgres DB_PASSWORD=<throwaway> php vendor/bin/phpunit
+DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=55432 DB_DATABASE=app_test DB_USERNAME=postgres DB_PASSWORD=<throwaway> php artisan migrate:fresh
+docker rm -f pgtest
+```
+
+### Cloud environment variables (names only)
+
+`APP_NAME`, `APP_ENV`, `APP_KEY`, `APP_DEBUG`, `APP_URL`, `DB_CONNECTION` (pgsql), `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` (or `DATABASE_URL`), `SESSION_DRIVER` (database), `CACHE_STORE` (database), `QUEUE_CONNECTION`, `LOG_CHANNEL`, `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`.
+
+Sessions and cache default to the `database` driver (the filesystem is ephemeral and may be multi-replica); the `sessions`, `cache` and `jobs` tables are created by migrations. Run `php artisan app:pg-reset-sequences` after any data import with explicit ids.
 
 ## CI Check Name
 
