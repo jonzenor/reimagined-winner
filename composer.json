@@ -8,6 +8,7 @@
         "php": "^8.4",
         "guzzlehttp/guzzle": "^7.2",
         "laravel/framework": "^13.0",
+        "laravel/nightwatch": "^1.30",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0"
     },
